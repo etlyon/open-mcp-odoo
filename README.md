@@ -18,19 +18,75 @@ Your AI assistant searches, reads and updates your Odoo, as you, with your own O
 | Records | search, read, count and total; create and update; add an internal note, an activity for yourself or a text attachment | archive, delete | read or change users, passwords, access rights or system settings |
 | Orders and leads | see their state | confirm or cancel an order, mark a lead won | e-mail the customer |
 
-## Use ETLYON's hosted copy
+## Install it
 
-**Today it accepts only the Odoo servers of organizations ETLYON has added.** If yours is not one of them, it refuses your address: run your own copy (below).
+You need a server on the internet with port 443 open, and a domain name that points to it. The Odoo you connect must be reachable by https from the internet.
 
-1. In your assistant, add a connector with this address: `https://odoo.apps.etlyon.ai/mcp`. Where to click in each assistant: [docs/assistants.md](docs/assistants.md).
+### With your AI agent
+
+Give this text to the coding agent on your server (Claude Code, Codex or any other). It installs the latest stable release, with https, and keeps it up to date.
+
+```text
+Install the open-mcp-odoo connector on this server and keep it up to date.
+
+Ask me only this:
+1. Which domain name points to this server? (for example odoo.example.org)
+2. Which Odoo servers may people connect? If I do not say, any.
+
+Then do this, as root, and stop and tell me if a step fails:
+- Check that Docker with its Compose plugin, git and curl are here. Install
+  what is missing, from the system's packages or Docker's own instructions.
+- Clone https://github.com/etlyon/open-mcp-odoo into /opt/open-mcp-odoo and
+  work in that folder.
+- Copy config.example.toml to connector.toml, readable by everyone. Set
+  public_url to https://<my domain>. If I gave
+  servers, put their names in allowed_servers.
+- If nothing listens on port 443, write a file .env with these two lines:
+  DOMAIN=<my domain>
+  COMPOSE_PROFILES=caddy
+  If Nginx or Caddy already listens there, add one site for my domain to it,
+  as docs/run-your-own.md shows, and leave its other sites as they are.
+- Run ./update.sh. It takes the latest stable release, starts it and checks it.
+- Run ./update.sh --weekly. Every week it looks for a newer stable release,
+  installs it and checks it; if the check fails, the version before comes back.
+- Check that https://<my domain>/healthz answers
+  {"status":"ok","app":"odoo"} and that a POST to https://<my domain>/mcp
+  without a sign-in answers 401.
+- Tell me the address to add in my assistant, https://<my domain>/mcp, and
+  everything you changed outside that folder.
+
+Do not:
+- ask for, show or store a password, token or key. None is needed here: each
+  person signs in later, in their own browser.
+- open any port other than 443.
+- change anything outside that folder, except Docker and the tools above if
+  they were missing, the one site, and the weekly check.
+```
+
+### By hand
+
+```sh
+git clone https://github.com/etlyon/open-mcp-odoo && cd open-mcp-odoo
+cp config.example.toml connector.toml     # set public_url, for example "https://odoo.example.org"
+printf 'DOMAIN=odoo.example.org\nCOMPOSE_PROFILES=caddy\n' > .env
+sudo ./update.sh                          # the latest stable release, started and checked
+sudo ./update.sh --weekly                 # a weekly check for a newer one
+curl https://odoo.example.org/healthz
+```
+
+The last line answers `{"status":"ok","app":"odoo"}`. Every setting, your own Nginx or Caddy, building from source and how updates work: [docs/run-your-own.md](docs/run-your-own.md).
+
+## Use it
+
+1. In your assistant, add a connector with this address: `https://odoo.example.org/mcp` (your own name). Where to click in Claude, ChatGPT and Le Chat: [docs/assistants.md](docs/assistants.md).
 2. A page opens. Type the address you open Odoo with, for example `erp.example.com`.
-3. Click **Open Odoo**: your picture › **My Preferences** › **Security** › **Add API Key**. Copy the key, paste it on the page and click **Connect**.
+3. Click **Open Odoo**: your picture › **My Preferences** › **Security** › **Add API Key**. Copy the key, paste it on the page and click **Connect**. Then ask your assistant, for example, "Which orders are waiting to be confirmed?"
 
 To stop: remove the connector in your assistant, then delete the key in Odoo.
 
-## Run your own
+## Rather not run it yourself?
 
-One Docker command behind your own https address: [docs/run-your-own.md](docs/run-your-own.md).
+ETLYON can set it up for you: write to contact@etlyon.com.
 
 ## Security
 
@@ -41,3 +97,5 @@ One Docker command behind your own https address: [docs/run-your-own.md](docs/ru
 ## Licence
 
 AGPL-3.0-or-later ([LICENSE](LICENSE)). Libraries: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Not affiliated with Odoo S.A.
+
+The other ETLYON connectors: [open-mcp-ksuite](https://github.com/etlyon/open-mcp-ksuite), [open-mcp-nextcloud](https://github.com/etlyon/open-mcp-nextcloud).
