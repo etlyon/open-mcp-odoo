@@ -1,4 +1,4 @@
-"""Odoo's part of the sign-in: what the pages call for steps B and C."""
+"""Odoo's part of the sign-in: what the pages call for the address and the key."""
 
 from __future__ import annotations
 

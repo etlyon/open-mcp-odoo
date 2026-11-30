@@ -9,9 +9,7 @@ recorded as uncertain and is never retried. Calls without a key, and previews,
 never reach this module. Keyed calls fail closed when the journal is not
 configured or not writable.
 
-Port of the 2026-09-12 Odoo mechanism (``services/odoo/idempotency.py`` at
-an earlier private implementation) with the account added to the key: two accounts using the
-same key never share a row.
+The account is part of the key: two accounts using the same key never share a row.
 """
 
 from __future__ import annotations
@@ -38,7 +36,7 @@ IdempotencyKey = Annotated[
         min_length=1,
         max_length=128,
         pattern=r"^[A-Za-z0-9._:-]+$",
-        json_schema_extra={"x-ebot-bookkeeping": "idempotency"},
+        json_schema_extra={"x-bookkeeping": "idempotency"},
         description=(
             "Optional caller-chosen key (1-128 characters: A-Z a-z 0-9 . _ : -). "
             "Repeating an executing call with the same key and arguments returns the "

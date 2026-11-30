@@ -1,8 +1,4 @@
-"""Create-only, private PDF paperclips under the calling account's Odoo identity.
-
-Odoo attachment tools, carried over from an earlier private implementation, unchanged
-apart from import paths.
-"""
+"""Create-only, private PDF paperclips under the calling account's Odoo identity."""
 from __future__ import annotations
 
 import base64

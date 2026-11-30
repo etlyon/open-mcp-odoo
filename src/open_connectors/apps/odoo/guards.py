@@ -1,8 +1,6 @@
-"""Shared mutation guardrails for every organization Odoo MCP.
+"""What no tool may read or change in Odoo, whatever the assistant asks.
 
-Odoo write guards, carried over from an earlier private implementation, unchanged apart
-from its import path. Named ``guards`` so it is not confused with the
-per-call ``open_connectors.policy``.
+Named ``guards`` so it is not confused with the per-call ``open_connectors.policy``.
 """
 
 from __future__ import annotations
@@ -18,7 +16,7 @@ _TZ = re.compile(r"[A-Za-z0-9_+\-/]{1,64}")
 
 
 SAFE_MUTATION_CONTEXT: dict[str, Any] = {
-    # Prevent routine MCP saves from creating follower subscriptions, chatter
+    # Prevent routine saves from creating follower subscriptions, chatter
     # tracking messages, or email notifications as side effects.
     "tracking_disable": True,
     "mail_create_nosubscribe": True,

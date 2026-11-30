@@ -2,74 +2,42 @@ This code was written with the help of generative AI tools and reviewed by ETLYO
 
 # open-mcp-odoo
 
-Connect any assistant to **your own Odoo**. You bring your server or account and your own key; nothing is set up in advance.
+Your AI assistant searches, reads and updates your Odoo, as you, with your own Odoo rights: contacts, leads, projects and tasks, products, sales and purchases. It works with Claude, ChatGPT, Le Chat, eBot and other assistants that can add a connector by its address. Odoo 19 or newer.
 
-Works with Claude, ChatGPT, Le Chat, eBot and any assistant that can add a connector by address. Your assistant acts as you, with exactly the rights you have.
+**Good to know first**
 
-> "mcp" appears only in this repository's name. People and product screens say **Apps** / **Connector** (D386).
+- **It does not write to your customers.** Notes stay internal, and activities go only to you.
+- **It asks you first.** Archiving, deleting and confirming or cancelling an order always wait for your yes.
+- **Invoices, payments and stock moves are not changed** unless whoever runs the connector opens them. Invoices and stock moves can be read.
+- **Never more than your own rights.** Odoo decides what you may see and change. You connect with a key you make in Odoo and can delete there at any time.
 
-## Install in 5 minutes
+## What your assistant can do
 
-**1. Set the names once.** Copy `config.example.toml` to the untracked file
-`connector.toml`, replace the example `public_url`, and set any optional host
-allow-list. Keep `state_dir = "/data"`. This file contains configuration names,
-not an Odoo key.
+| | Yes | Asks you first | Never |
+|---|---|---|---|
+| Records | search, read, count and total; create and update; add an internal note, an activity for yourself or a text attachment | archive, delete | read or change users, passwords, access rights or system settings |
+| Orders and leads | see their state | confirm or cancel an order, mark a lead won | e-mail the customer |
 
-**2. Start it with one command:**
+## Use ETLYON's hosted copy
 
-```sh
-docker compose up -d --build
-```
+**Today it accepts only the Odoo servers of organizations ETLYON has added.** If yours is not one of them, it refuses your address: run your own copy (below).
 
-The supplied Compose file builds the reviewed source, binds the service only to
-`127.0.0.1:8110`, keeps state in a named volume, mounts the configuration
-read-only, drops Linux capabilities and runs with a read-only container
-filesystem. Put a reverse proxy with TLS in front of it.
+1. In your assistant, add a connector with this address: `https://odoo.apps.etlyon.ai/mcp`. Where to click in each assistant: [docs/assistants.md](docs/assistants.md).
+2. A page opens. Type the address you open Odoo with, for example `erp.example.com`.
+3. Click **Open Odoo**: your picture › **My Preferences** › **Security** › **Add API Key**. Copy the key, paste it on the page and click **Connect**.
 
-Settings (names only — put your own values):
-| Setting | Meaning |
-|---|---|
-| `public_url` | Public https host of **this** connector (no path) |
-| `source_url` | Public source of the code you run (AGPL §13) |
-| `state_dir` | Where the SQLite file lives (0700) |
-| `allowed_servers` | Optional exact hosts people may connect (Odoo server apps) |
-| `allowed_mail_domains` / `send_recipient_domains` | kSuite only — see `config.example.toml` |
+To stop: remove the connector in your assistant, then delete the key in Odoo.
 
-If the reverse proxy supplies `X-Forwarded-For` / `X-Forwarded-Proto`, pass
-`--forwarded-allow-ips` only for the exact trusted proxy if you change the
-entrypoint.
+## Run your own
 
-**3. Connect it in eBot (or any AI app)**
+One Docker command behind your own https address: [docs/run-your-own.md](docs/run-your-own.md).
 
-1. In the assistant, add a custom connector / MCP server and paste `https://<your-connector-host>/mcp`.
-2. Complete the on-screen window (address + key, or Grant access, or Infomaniak token — this app's steps are below).
-3. Allow the assistant when asked. Done.
+## Security
 
-Same paste works in Claude, ChatGPT, Le Chat and eBot. Menu names per assistant: [docs/assistants.md](docs/assistants.md).
-
-Security review scope and results: [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
-
-## Connect (A → B → C → D)
-
-**A. Add the connector to your assistant.** In your assistant's settings, add a custom connector and paste the address your operator gives you, e.g. `https://odoo.example.org/mcp`. In Le Chat only an administrator can add one. (The exact menu names per assistant are in [docs/assistants.md](docs/assistants.md), checked by hand.)
-
-**B. Which server?** A page opens. Type the address you open Odoo with, e.g. `erp.example.com`. The page checks it is a real Odoo 19 or newer.
-
-**C. Your key.** In Odoo: your picture › My Preferences › Security › API Keys › Add API Key. Name it "Assistant", copy it, paste it on the page. The page then shows **Allow \<assistant\> into your Odoo?** with your name and your server. Check both, then click Allow.
-
-**D. Done.** Your assistant can now read and change in Odoo what you can.
-
-To stop: remove the connector in your assistant and delete the key in Odoo. A connection nobody uses for 30 days is deleted, and its key can no longer be read.
-
-Two Odoo servers in one assistant: add one address per server, with the server in it, e.g. `https://odoo.example.org/erp.example.com/mcp`.
-
-## What it keeps
-
-- Your key (Odoo), app password (Hub) or API token (kSuite, with the id and address of your own mailbox), encrypted with a key that only your assistant's live sign-in can unlock. A copy of the connector's disk or backups opens nothing.
-- Your name and email as Odoo, Nextcloud or Infomaniak gives them, to show on the "Allow?" and "connected" pages.
-- For a change made with an idempotency key (so a repeat does not write twice): the key, a hash of the arguments and the answer. For kSuite only the ids, yes/no answers and counts of that answer are kept: no address, subject, title or text.
-- Nothing else: no chat content.
+- Your key is stored encrypted; only your assistant's live sign-in can open it. A copy of the disk or of a backup opens nothing. No chat content is kept.
+- Only public https Odoo servers can be connected, never a machine of a private network, and each person reaches only the server they connected.
+- The code reviewed and the code published are the same version: **0.2.0**. What was checked: [SECURITY_REVIEW.md](SECURITY_REVIEW.md). How it protects you, and how to report a problem privately: [SECURITY.md](SECURITY.md).
 
 ## Licence
 
-AGPL-3.0-or-later ([LICENSE](LICENSE)). If you run a modified copy for others, offer them its source: set `source_url`; every page links to it. Third-party notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Not affiliated with Odoo S.A., Nextcloud GmbH or Infomaniak.
+AGPL-3.0-or-later ([LICENSE](LICENSE)). Libraries: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Not affiliated with Odoo S.A.

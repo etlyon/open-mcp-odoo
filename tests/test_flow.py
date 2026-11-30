@@ -198,7 +198,7 @@ class FlowTest(unittest.TestCase):
         self.assertNotIn("Assistant", key_html)                  # no naming rule for the key
         page_wo_foot = re.sub(r'<p class="foot">.*?</p>', " ", key_html, flags=re.S)   # the foot's "{App} connector" is the owner's wording
         visible = re.sub(r"<style>.*?</style>|<[^>]+>", " ", page_wo_foot, flags=re.S).lower()
-        self.assertNotRegex(visible, r"\bmcp\b|plugin|connector")   # D386: never these words for people
+        self.assertNotRegex(visible, r"\bmcp\b|plugin|connector")   # never these words for people
         t = self.tokens(client_id, q["code"][0], verifier, resource=f"{PUBLIC}/mcp")
         self.assertEqual(t.status_code, 200, t.text)
         tok = t.json()

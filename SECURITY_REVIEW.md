@@ -1,45 +1,30 @@
 # Security review
 
-This page records the security evidence for the application source in commit
-`48c84bdb75a2d4a612e85eb188498dc8f412ba2a`, reviewed on 14 November 2026.
-It is evidence, not a certification of every operator deployment.
+This page is about version **0.2.0**, the version published here (tag `v0.2.0`). It is evidence, not a certification of every installation.
 
 ## Result
 
-Two independent source reviews and a final independent low-risk recheck found
-no open critical, high or medium issue in the reviewed source. The final two
-low-risk changes add the same pre-authentication rate limit to revocation as to
-token exchange and validate/cap Odoo search ordering.
+Independent source reviews found no open critical, high or medium issue in version 0.2.0.
 
-Automated evidence on that exact source:
+Automated checks on this version:
 
-- Offline suite: **47/47 passed**; four configured live-service tests skipped.
-- `pip-audit` against the exact hash-locked dependencies: **No known vulnerabilities**.
-- Semgrep Python and secrets rules: **0 findings**.
-- gitleaks across the complete three-commit history: **0 leaks**.
-- The dependency lock contains hashes; the container installs with
-  `--require-hashes --no-deps` and runs as uid 10001.
+- Tests: **48 of 52 passed**; four tests that need a real Odoo were skipped.
+- `pip-audit` on the exact, hash-locked libraries: **no known vulnerabilities**.
+- Semgrep, Python and secrets rules: **0 findings**.
+- gitleaks on the complete history: **0 leaks**.
+- Every library is locked by hash; the container installs with `--require-hashes --no-deps` and runs as uid 10001.
 
-## Boundaries checked
+## What was looked at
 
-- OAuth 2.1 authorization, dynamic client metadata and redirect addresses are
-  validated; tokens are not passed through to Odoo.
-- A person can connect only to a public HTTPS Odoo host that passes the SSRF
-  checks and the optional exact-host allow-list.
-- Read/write scopes, per-account policy, request bounds, timeouts and rate
-  limits are enforced by the connector, not by assistant instructions.
-- Keys are encrypted at rest with a connection key wrapped by the person's
-  live authorization. Logs and error pages do not contain keys.
-- Document extraction and other hostile-data paths are size/time bounded.
-- Search models, fields, contexts, ordering and record access are constrained;
-  the connector does not provide an unrestricted Odoo console.
+- The sign-in (OAuth 2.1), the assistants' identities and redirect addresses; Odoo keys are never passed on to an assistant.
+- A person can connect only a public https Odoo server that passes the address checks and the operator's list, if there is one.
+- Read and write rights, the per-account policy, sizes, timeouts and rate limits are enforced by the connector, not by instructions to the assistant.
+- Keys are encrypted at rest with a key that only the live sign-in opens. Logs and error pages contain no key.
+- PDF checks and other hostile data are limited in size and time.
+- Models, fields, contexts, order and record access are constrained; the connector is not an unrestricted Odoo console.
 
-## What operators still own
+## What remains with whoever runs it
 
-Terminate TLS at a maintained reverse proxy; expose only the public HTTPS
-address; keep the container and host patched; back up and protect the state
-volume; set `allowed_servers` when the service is for a fixed set of Odoo
-hosts; and inspect updates before rebuilding. The review did not certify a
-particular proxy, firewall, host or assistant subscription.
+End https at a maintained reverse proxy; expose only the public https address; keep the container and the host up to date; protect and back up the data volume; set `allowed_servers` when the service is for a fixed set of Odoo servers; read the changes before you update. No particular proxy, firewall, host or assistant subscription was reviewed.
 
-Report a suspected problem privately as described in [SECURITY.md](SECURITY.md).
+Report a suspected problem privately, as [SECURITY.md](SECURITY.md) says.

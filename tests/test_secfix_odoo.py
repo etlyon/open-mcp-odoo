@@ -1,4 +1,4 @@
-"""Odoo-only security fixes (SECFIX13). No network. No credential file."""
+"""Security rules of the Odoo sign-in and tools. No network. No credential file."""
 
 from __future__ import annotations
 

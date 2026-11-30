@@ -164,7 +164,7 @@ class PinnedTransport(httpx.AsyncBaseTransport):
         # transport the caller supplies, and the default would honour SSL_CERT_FILE / SSL_CERT_DIR.
         self._inner = httpx.AsyncHTTPTransport(verify=verify, retries=0, http2=False, trust_env=False)
         self._denied = frozenset(h.lower() for h in denied_hosts)
-        # An app that talks to fixed hosts only (kSuite): any other host is refused before any DNS lookup.
+        # An app that talks to fixed hosts only (``allowed_hosts``): any other host is refused before any DNS lookup.
         self._allowed = frozenset(h.lower() for h in allowed_hosts)
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:

@@ -1,10 +1,8 @@
 """Bounded structural PDF validation; never render, extract, or rewrite content.
 
-PDF checks, carried over from an earlier private implementation. One change:
 macOS does not implement RLIMIT_AS, so on darwin only its ValueError is
 tolerated (CPU and wall-clock limits still apply). On Linux — the image — the
-address-space limit is applied exactly as before and any failure still fails
-closed.
+address-space limit is applied and any failure fails closed.
 """
 from __future__ import annotations
 

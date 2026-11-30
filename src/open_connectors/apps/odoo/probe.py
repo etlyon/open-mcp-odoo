@@ -1,6 +1,6 @@
-"""Odoo: is this address a usable Odoo (step B), and whose key is this (step C)?
+"""Odoo: is this address a usable Odoo, and whose key is this?
 
-Step B never needs a key:
+Checking the address never needs a key:
 
 1. ``GET /web/version`` must answer JSON with ``version_info``. The first item is
    an int major version (19 or newer), or ``"saas~19"`` with a minor of at least 1.
@@ -10,7 +10,7 @@ Step B never needs a key:
    ``WWW-Authenticate: Bearer``: proof that the JSON-2 API (used by every tool)
    is reachable on this address.
 
-Step C checks the pasted key by asking Odoo who it belongs to
+The pasted key is checked by asking Odoo who it belongs to
 (``res.users/context_get`` then ``res.users/read``). A database name is asked
 only when Odoo answers that it needs one.
 """
@@ -92,7 +92,7 @@ def _json_or_none(body: bytes) -> Any:
 
 async def check_address(raw: str, *, transport: httpx.AsyncBaseTransport | None = None,
                         denied_hosts: frozenset[str] = frozenset()) -> OdooServer:
-    """Step B for Odoo. Raises :class:`net.AddressError` or :class:`OdooCheckError`."""
+    """Is this a usable Odoo? Raises :class:`net.AddressError` or :class:`OdooCheckError`."""
     origin = net.normalize_address(raw, strip_suffixes=STRIP_SUFFIXES)
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     async with net.client_for(timeout=net.PROBE_TIMEOUT, denied_hosts=denied_hosts,
@@ -151,7 +151,7 @@ async def _old_version(client: httpx.AsyncClient, origin: net.Origin) -> str | N
 async def identify(server: OdooServer, api_key: str, database: str = "", *,
                    transport: httpx.AsyncBaseTransport | None = None,
                    denied_hosts: frozenset[str] = frozenset()) -> OdooIdentity:
-    """Step C for Odoo: whose key is this? Raises :class:`OdooCheckError`.
+    """Whose key is this? Raises :class:`OdooCheckError`.
 
     ``needs_database`` is raised when Odoo hosts several databases and cannot
     pick one from the address; the page then asks for its name once.

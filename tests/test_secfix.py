@@ -1,4 +1,4 @@
-"""Security fixes that are the same in every connector (SECFIX13).
+"""Security rules of the sign-in, the policy and the network guard.
 
 No network. No credential file.
 """
@@ -156,8 +156,7 @@ class SharedSecurity(unittest.IsolatedAsyncioTestCase):
         self.assertIn("19.0", text)
         self.assertNotIn("script", text)
         self.assertNotIn("20251222", text)
-        hub = error_text("nc_too_old", "en", "nextcloud", "not a version")
-        self.assertNotIn("not a version", hub)
+        self.assertNotIn("not a version", error_text("too_old", "en", "odoo", "not a version"))
 
     async def test_ask_does_not_issue_a_token(self):
         middleware = policy.AccountToolPolicy(app="odoo", connect_tool="odoo_connect")

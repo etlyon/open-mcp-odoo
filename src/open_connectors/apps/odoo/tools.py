@@ -1,7 +1,6 @@
 """Guarded Odoo tools using Odoo 19's External JSON-2 API, per connection.
 
-The tools' logic is carried over unchanged from an earlier private
-implementation. Around them:
+How they are guarded:
 
 - ``client`` resolves the calling connection's own server, database and API
   key on every call (``ConnectionOdooClient``), always through the guarded road;
@@ -1362,7 +1361,7 @@ async def _impl_odoo_log_internal_note(params: InternalNoteInput) -> str:
 
 @mcp.tool(name="odoo_log_document_summary", annotations=WRITE_ACTION)
 async def odoo_log_document_summary(params: DocumentSummaryInput) -> str:
-    """Save a Hub document summary and source provenance as an internal note immediately."""
+    """Save a document's summary and where it comes from as an internal note immediately."""
     return await _dispatch(
         "odoo_log_document_summary",
         params,
@@ -1372,7 +1371,7 @@ async def odoo_log_document_summary(params: DocumentSummaryInput) -> str:
 
 async def _impl_odoo_log_document_summary(params: DocumentSummaryInput) -> str:
     try:
-        parts = [f"MCP Hub document: {params.source_name}"]
+        parts = [f"Document: {params.source_name}"]
         if params.source_url:
             parts.append(f"Source: {params.source_url}")
         parts.extend(["", "Summary:", params.summary])
@@ -1429,7 +1428,7 @@ async def _impl_odoo_attach_file(params: FileAttachmentInput) -> str:
 
 @mcp.tool(name="odoo_attach_text", annotations=WRITE_ACTION)
 async def odoo_attach_text(params: TextAttachmentInput) -> str:
-    """Attach Hub-derived text to an Odoo record without sending it externally."""
+    """Attach text to an Odoo record without sending it externally."""
     return await _dispatch(
         "odoo_attach_text",
         params,
