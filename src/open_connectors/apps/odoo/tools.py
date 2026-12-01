@@ -71,7 +71,6 @@ DEFAULT_ALLOWED_MODELS = {
     "project.task",
     "purchase.order",
     "purchase.order.line",
-    "res.company",
     "res.partner",
     "sale.order",
     "sale.order.line",
@@ -102,7 +101,9 @@ WORKFLOW_ACTIONS: dict[str, dict[str, Any]] = {
     "sale_confirm": {
         "model": "sale.order",
         "method": "action_confirm",
-        "preview_fields": ["name", "state", "partner_id", "amount_total", "currency_id"],
+        "preview_fields": [
+            "name", "state", "partner_id", "amount_total", "currency_id", "sale_order_template_id",
+        ],
     },
     "sale_cancel": {
         "model": "sale.order",
@@ -167,6 +168,13 @@ WORKFLOW_ACTIONS: dict[str, dict[str, Any]] = {
             "name", "state", "partner_id", "amount", "currency_id", "payment_type", "partner_type",
         ],
     },
+}
+
+WORKFLOW_SIDE_EFFECTS: dict[str, list[str]] = {
+    "sale_confirm": ["may create deliveries and draft invoices"],
+    "sale_cancel": ["may cancel draft invoices and deliveries"],
+    "purchase_confirm": ["may create receipts and stock moves"],
+    "purchase_cancel": ["may cancel receipts and stock moves"],
 }
 
 READ_ONLY = ToolAnnotations(
@@ -530,6 +538,10 @@ class WorkflowInput(BaseModel):
     idempotency_key: IdempotencyKey = None
     action: str = Field(description="One named internal workflow from odoo_allowed_models")
     ids: list[int] = Field(min_length=1, max_length=20)
+    acknowledged_effects: bool = Field(
+        default=False,
+        description="True only after the person saw and accepted the listed downstream effects",
+    )
     execute: bool = Field(default=False, description="False previews; true runs the state transition")
 
 
@@ -781,6 +793,25 @@ def _guard_read(model: str, fields: list[str] | None, context: dict[str, Any] | 
     return read_context(context)
 
 
+def _guard_domain(domain: Any) -> None:
+    """Refuse every field named by an Odoo domain before it reaches Odoo."""
+    if not isinstance(domain, (list, tuple)):
+        raise OdooAPIError("domain must be a list.")
+    if len(domain) >= 3 and isinstance(domain[0], str) and domain[0] not in {"&", "|", "!"}:
+        require_readable_fields([domain[0]])
+        return
+    for item in domain:
+        if isinstance(item, (list, tuple)):
+            _guard_domain(item)
+
+
+def _guard_order(order: str | None) -> None:
+    for term in (order or "").split(","):
+        words = term.strip().split()
+        if words:
+            require_readable_fields([words[0]])
+
+
 def _return_fields(fields: list[str]) -> list[str]:
     ordered: list[str] = []
     for field in ["id", *fields]:
@@ -799,10 +830,15 @@ def _normalise_created_ids(value: Any) -> list[int]:
     raise OdooAPIError("Odoo created the record but returned an unexpected identifier format.")
 
 
-async def _validate_mutation(model: str, values: dict[str, Any]) -> dict[str, dict[str, Any]]:
+async def _validate_mutation(
+    model: str,
+    values: dict[str, Any],
+    *,
+    record_ids: list[int] | None = None,
+) -> dict[str, dict[str, Any]]:
     client.require_model(model)
     require_mutable_model(model, ODOO_MUTABLE_MODELS)
-    validate_values(values)
+    validate_values(values, model=model)
     metadata = await client.call(
         model,
         "fields_get",
@@ -814,7 +850,108 @@ async def _validate_mutation(model: str, values: dict[str, Any]) -> dict[str, di
     readonly = sorted(name for name in values if metadata[name].get("readonly"))
     if readonly:
         raise OdooAPIError(f"Readonly fields for {model}: {', '.join(readonly)}")
+    for field_name, value in values.items():
+        field = metadata[field_name]
+        field_type = field.get("type")
+        if field_type in {"one2many", "many2many"}:
+            await _validate_x2many(field_name, value, field)
+
+    if model == "res.partner" and "email" in values and record_ids:
+        rows = await client.call(
+            model, "read", {"ids": record_ids, "fields": ["id", "user_ids"], "load": None}
+        )
+        if any(row.get("user_ids") for row in rows):
+            raise OdooAPIError(
+                "A partner linked to an Odoo user cannot have its sign-in e-mail changed by a generic save."
+            )
+
+    await _refuse_confirmed_order_quantity(model, values, record_ids)
+
+    if model == "project.task" and values.get("stage_id"):
+        if type(values["stage_id"]) is not int:
+            raise OdooAPIError("Field 'stage_id' must be an Odoo record id.")
+        await _refuse_mailing_task_stage(values["stage_id"])
     return metadata
+
+
+async def _validate_x2many(field_name: str, value: Any, field: dict[str, Any]) -> None:
+    if not isinstance(value, list) or not all(isinstance(item, (list, tuple)) for item in value):
+        raise OdooAPIError(f"Field '{field_name}' needs explicit Odoo relation commands.")
+    relation = field.get("relation")
+    if not isinstance(relation, str) or not relation:
+        raise OdooAPIError(f"Field '{field_name}' has no safe related model.")
+    require_readable_model(relation)
+    allowed = {0, 1, 4, 5, 6} if field.get("type") == "many2many" else {0, 1, 4}
+    for command in value:
+        if not command or type(command[0]) is not int or command[0] not in allowed:
+            raise OdooAPIError(f"Field '{field_name}' uses an unsafe relation command.")
+        opcode = command[0]
+        if opcode in {0, 1, 4}:
+            require_mutable_model(relation, ODOO_MUTABLE_MODELS)
+        if opcode in {0, 1}:
+            if len(command) < 3 or not isinstance(command[2], dict):
+                raise OdooAPIError(f"Field '{field_name}' has malformed nested values.")
+            nested_ids = [command[1]] if opcode == 1 and type(command[1]) is int else None
+            await _validate_mutation(relation, command[2], record_ids=nested_ids)
+
+
+async def _refuse_confirmed_order_quantity(
+    model: str,
+    values: dict[str, Any],
+    record_ids: list[int] | None,
+) -> None:
+    settings = {
+        "sale.order.line": ("product_uom_qty", "sale.order", {"draft", "sent", "cancel"}),
+        "purchase.order.line": (
+            "product_qty", "purchase.order", {"draft", "sent", "to approve", "cancel"},
+        ),
+    }
+    setting = settings.get(model)
+    if not setting or setting[0] not in values:
+        return
+    _quantity_field, order_model, safe_states = setting
+    order_ids: set[int] = set()
+    value_order = values.get("order_id")
+    if type(value_order) is int:
+        order_ids.add(value_order)
+    if record_ids:
+        lines = await client.call(
+            model, "read", {"ids": record_ids, "fields": ["id", "order_id"], "load": None}
+        )
+        order_ids.update(
+            relation[0]
+            for line in lines
+            for relation in [line.get("order_id")]
+            if isinstance(relation, (list, tuple)) and relation and type(relation[0]) is int
+        )
+    if not order_ids:
+        return
+    orders = await client.call(
+        order_model, "read", {"ids": sorted(order_ids), "fields": ["id", "state"], "load": None}
+    )
+    blocked = [row.get("id") for row in orders if row.get("state") not in safe_states]
+    if blocked:
+        raise OdooAPIError(
+            "Changing quantities on confirmed orders is blocked; use a dedicated confirmed workflow."
+        )
+
+
+async def _refuse_mailing_task_stage(stage_id: int) -> None:
+    metadata = await client.call(
+        "project.task.type", "fields_get", {"attributes": ["type", "readonly"]}
+    )
+    mail_fields = [
+        name for name in ("rating_template_id", "mail_template_id") if name in metadata
+    ]
+    if not mail_fields:
+        return
+    rows = await client.call(
+        "project.task.type", "read", {"ids": [stage_id], "fields": mail_fields, "load": None}
+    )
+    if rows and any(rows[0].get(name) for name in mail_fields):
+        raise OdooAPIError(
+            "That task stage can send mail; use a dedicated confirmed workflow instead."
+        )
 
 
 async def _read_records(model: str, ids: list[int], fields: list[str]) -> Any:
@@ -956,6 +1093,7 @@ async def odoo_model_catalog(params: ModelCatalogInput) -> str:
 async def odoo_search_count(params: SearchInput) -> str:
     """Count records matching an Odoo domain without reading record data."""
     try:
+        _guard_domain(params.domain)
         payload = {"domain": params.domain, "context": _guard_read(params.model, None, params.context)}
         return _json({"count": await client.call(params.model, "search_count", payload)})
     except Exception as exc:
@@ -966,6 +1104,8 @@ async def odoo_search_count(params: SearchInput) -> str:
 async def odoo_search_read(params: SearchReadInput) -> str:
     """Search and read allowlisted Odoo records with an enforced result limit."""
     try:
+        _guard_domain(params.domain)
+        _guard_order(params.order)
         payload: dict[str, Any] = {
             "domain": params.domain,
             "fields": params.fields,
@@ -992,6 +1132,8 @@ async def odoo_read_group(params: ReadGroupInput) -> str:
     odoo_search_read whenever the answer is a total, count, average or breakdown.
     """
     try:
+        _guard_domain(params.domain)
+        _guard_order(params.order)
         aggregates = list(params.aggregates)
         if GROUP_COUNT not in aggregates:
             aggregates.append(GROUP_COUNT)
@@ -1107,6 +1249,7 @@ async def odoo_create_record(params: CreateInput) -> str:
 
 async def _impl_odoo_create_record(params: CreateInput) -> str:
     try:
+        require_readable_fields(params.return_fields)
         await _validate_mutation(params.model, params.values)
         if not params.execute:
             return _json(
@@ -1147,7 +1290,8 @@ async def odoo_update_records(params: UpdateInput) -> str:
 
 async def _impl_odoo_update_records(params: UpdateInput) -> str:
     try:
-        await _validate_mutation(params.model, params.values)
+        require_readable_fields(params.return_fields)
+        await _validate_mutation(params.model, params.values, record_ids=params.ids)
         before = await _read_records(params.model, params.ids, list(params.values))
         if len(before) != len(set(params.ids)):
             raise OdooAPIError("One or more requested records do not exist or are not accessible.")
@@ -1195,7 +1339,8 @@ async def odoo_upsert_record(params: UpsertInput) -> str:
 
 async def _impl_odoo_upsert_record(params: UpsertInput) -> str:
     try:
-        await _validate_mutation(params.model, params.values)
+        require_readable_fields(params.return_fields)
+        _guard_domain(params.domain)
         matches = await client.call(
             params.model,
             "search_read",
@@ -1203,6 +1348,11 @@ async def _impl_odoo_upsert_record(params: UpsertInput) -> str:
         )
         if len(matches) > 1:
             raise OdooAPIError("Upsert domain matched multiple records; refine it before saving.")
+        await _validate_mutation(
+            params.model,
+            params.values,
+            record_ids=[matches[0]["id"]] if matches else None,
+        )
         if not matches:
             create_params = CreateInput(
                 model=params.model,
@@ -1292,6 +1442,8 @@ async def odoo_delete_records(params: DeleteInput) -> str:
 async def _impl_odoo_delete_records(params: DeleteInput) -> str:
     try:
         client.require_model(params.model)
+        require_readable_model(params.model)
+        require_mutable_model(params.model, ODOO_MUTABLE_MODELS)
         can_delete = bool(
             await client.call(
                 params.model,
@@ -1586,13 +1738,37 @@ async def _impl_odoo_run_workflow(params: WorkflowInput) -> str:
                     "Workflow blocked because records have pending or completed external "
                     f"delivery state: {pending}"
                 )
+        effects = WORKFLOW_SIDE_EFFECTS.get(params.action, [])
+        if params.action == "sale_confirm":
+            template_ids = sorted({
+                value[0]
+                for record in before
+                for value in [record.get("sale_order_template_id")]
+                if isinstance(value, (list, tuple)) and value and type(value[0]) is int
+            })
+            if template_ids:
+                templates = await client.call(
+                    "sale.order.template",
+                    "read",
+                    {"ids": template_ids, "fields": ["id", "mail_template_id"], "load": None},
+                )
+                if any(template.get("mail_template_id") for template in templates):
+                    raise OdooAPIError(
+                        "Confirmation is blocked because its quotation template can e-mail the customer."
+                    )
+        if params.execute and effects and not params.acknowledged_effects:
+            raise OdooAPIError(
+                "Review and acknowledge the workflow's downstream effects before it runs."
+            )
         preview = {
             "executed": False,
             "operation": "workflow",
             "action": params.action,
             "model": model,
             "before": before,
-            "external_communication": "disabled",
+            "external_communication": "blocked unless a dedicated checked path says otherwise",
+            "downstream_effects": effects,
+            "effects_acknowledged": params.acknowledged_effects,
         }
         if not params.execute:
             preview["next"] = "Call again with execute=true after explicit user confirmation."

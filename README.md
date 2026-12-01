@@ -8,7 +8,7 @@ Your AI assistant searches, reads and updates your Odoo, as you, with your own O
 
 - **It does not write to your customers.** Notes stay internal, and activities go only to you.
 - **It asks you first.** Archiving, deleting and confirming or cancelling an order always wait for your yes.
-- **Invoices, payments and stock moves are not changed** unless whoever runs the connector opens them. Invoices and stock moves can be read.
+- **Invoices, payments and stock moves cannot be changed directly** unless whoever runs the connector opens them. Confirming or cancelling an order can create or change deliveries, draft invoices, receipts and stock moves; the connector shows those effects and waits for your yes. Invoices and stock moves can be read.
 - **Never more than your own rights.** Odoo decides what you may see and change. You connect with a key you make in Odoo and can delete there at any time.
 
 ## What your assistant can do

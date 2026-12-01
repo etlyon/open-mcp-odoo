@@ -22,6 +22,7 @@ SAFE_MUTATION_CONTEXT: dict[str, Any] = {
     "mail_create_nosubscribe": True,
     "mail_create_nolog": True,
     "mail_notrack": True,
+    "mail_auto_subscribe_no_notify": True,
     "mail_notify_force_send": False,
     "send_email": False,
 }
@@ -54,6 +55,12 @@ BLOCKED_MODEL_PREFIXES = (
     "mail.",
     "mailing.",
     "payment.",
+    "fetchmail.",
+    "res.config",
+    "res.groups",
+    "res.users",
+    "auth_",
+    "change.password",
     "social.",
     "whatsapp.",
 )
@@ -61,24 +68,41 @@ BLOCKED_MODEL_PREFIXES = (
 BLOCKED_FIELDS = {
     "access_token",
     "active",
+    "email_template_id",
+    "is_published",
     "message_follower_ids",
     "message_ids",
     "message_partner_ids",
     "partner_ids",
     "peppol_message_uuid",
+    "publish_date",
+    "privacy_visibility",
+    "probability",
+    "receipt_reminder_email",
+    "reminder_date_before_receipt",
     "sending_data",
     "signature",
     "signup_expiration",
     "signup_token",
     "signup_type",
     "state",
+    "autopost_bills",
+    "website_id",
     "website_published",
 }
 
 BLOCKED_FIELD_PREFIXES = (
     "activity_",
+    "alias_",
     "message_",
 )
+
+BLOCKED_FIELD_FRAGMENTS = ("password", "secret", "token", "api_key")
+
+MODEL_BLOCKED_FIELDS: dict[str, frozenset[str]] = {
+    "crm.lead": frozenset({"stage_id", "probability"}),
+    "project.task": frozenset({"email_cc", "parent_id", "project_id"}),
+}
 
 ALLOWED_RELATION_COMMANDS = {0, 1, 4, 5, 6}
 
@@ -91,6 +115,18 @@ def _field_base(field_name: str) -> str:
     return field_name.split(":", 1)[0]
 
 
+def _blocked_field(field_name: str) -> bool:
+    base = _field_base(field_name)
+    if not base or "." in base:
+        return True
+    lowered = base.casefold()
+    return (
+        base in BLOCKED_FIELDS
+        or base.startswith(BLOCKED_FIELD_PREFIXES)
+        or any(fragment in lowered for fragment in BLOCKED_FIELD_FRAGMENTS)
+    )
+
+
 def require_readable_model(model: str) -> None:
     """The same models the write guard refuses are refused on read."""
     if _blocked_model(model):
@@ -100,8 +136,7 @@ def require_readable_model(model: str) -> None:
 def require_readable_fields(fields: list[str] | None) -> None:
     """The same fields the write guard refuses are refused on read."""
     for field_name in fields or []:
-        base = _field_base(field_name)
-        if not base or base in BLOCKED_FIELDS or base.startswith(BLOCKED_FIELD_PREFIXES):
+        if _blocked_field(field_name):
             raise OdooAPIError(f"Field '{field_name}' is blocked from MCP reads.")
 
 
@@ -144,7 +179,7 @@ def require_mutable_model(model: str, mutable_models: set[str]) -> None:
         raise OdooAPIError(f"Model '{model}' is not mutable. Mutable models: {allowed}")
 
 
-def validate_values(values: dict[str, Any]) -> None:
+def validate_values(values: dict[str, Any], *, model: str = "") -> None:
     """Reject fields and relational commands that can bypass safe tools."""
     if not values:
         raise OdooAPIError("At least one field value is required.")
@@ -152,11 +187,12 @@ def validate_values(values: dict[str, Any]) -> None:
     for field_name, value in values.items():
         if not field_name or not field_name.replace("_", "").isalnum():
             raise OdooAPIError(f"Invalid Odoo field name '{field_name}'.")
-        if field_name in BLOCKED_FIELDS or field_name.startswith(BLOCKED_FIELD_PREFIXES):
+        if _blocked_field(field_name) or field_name in MODEL_BLOCKED_FIELDS.get(model, frozenset()):
             raise OdooAPIError(
                 f"Field '{field_name}' is blocked from generic saves; use a dedicated safe tool."
             )
         _validate_relation_commands(field_name, value)
+        _validate_properties(field_name, value)
 
 
 def _validate_relation_commands(field_name: str, value: Any) -> None:
@@ -167,8 +203,10 @@ def _validate_relation_commands(field_name: str, value: Any) -> None:
         if not isinstance(item, (list, tuple)) or not item:
             continue
         opcode = item[0]
-        if not isinstance(opcode, int):
-            continue
+        if type(opcode) is not int:
+            raise OdooAPIError(
+                f"Field '{field_name}' has a relation command whose opcode is not a plain integer."
+            )
         if opcode not in ALLOWED_RELATION_COMMANDS:
             raise OdooAPIError(
                 f"Field '{field_name}' uses blocked relation command {opcode}; "
@@ -176,3 +214,17 @@ def _validate_relation_commands(field_name: str, value: Any) -> None:
             )
         if opcode in {0, 1} and len(item) >= 3 and isinstance(item[2], dict):
             validate_values(item[2])
+
+
+def _validate_properties(field_name: str, value: Any) -> None:
+    """Property values may change values, never their shared definitions."""
+    if not isinstance(value, list):
+        return
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        forbidden = sorted(key for key in item if key not in {"name", "value"})
+        if forbidden:
+            raise OdooAPIError(
+                f"Field '{field_name}' has unsafe property keys: {', '.join(forbidden)}"
+            )

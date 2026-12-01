@@ -12,7 +12,7 @@ Please report security problems **privately** to **contact@etlyon.com**, not in 
 - **Pages.** No script; strict Content-Security-Policy; no framing; a CSRF token, a browser-bound cookie and a same-site check on every form.
 - **Never more than the person's rights.** Every call uses the person's own key, so Odoo's access rules decide. Beyond them, users, access rights, passwords, mail and system models are closed, and so are the fields that send or sign something; search fields, order and context are checked.
 - **Your yes.** Archiving, deleting and confirming or cancelling an order run only after your own answer in the assistant's confirmation form. An assistant that cannot ask you cannot run them.
-- **It does not write to your customers.** No tool sends mail; records are saved without new followers or notifications.
+- **It does not write to your customers.** No tool sends mail. Generic saves suppress automatic subscription notices and refuse fields or workflow states known to send mail, add followers or publish records; Odoo modules can add other automation, so review an installation's automation before opening more models or fields.
 - **Files travel only as bytes.** No tool reads a file from the connector's machine (a test scans the source to keep it so). PDF files are checked in a short-lived process with limits on size, memory and time.
 
 ## What to know before you run it
