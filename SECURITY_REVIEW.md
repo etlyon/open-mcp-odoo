@@ -8,7 +8,7 @@ One independent source review on 0.2.0 found no open critical, high or medium is
 
 Automated checks on this version:
 
-- Tests: **50 of 54 passed**; four tests that need a real Odoo were skipped.
+- Tests: **58 of 62 passed**; four tests that need a real Odoo were skipped.
 - `pip-audit` on the exact, hash-locked libraries: **no known vulnerabilities**.
 - Semgrep, the free Python and secrets rules: **0 findings**.
 - gitleaks on the complete history: **0 leaks**.
