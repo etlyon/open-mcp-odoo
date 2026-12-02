@@ -5,6 +5,7 @@ services:
     image: ${IMAGE:-open-mcp-odoo:local}
     command: ["--config", "/config/connector.toml", "--forwarded-allow-ips", "${SUBNET:-172.31.110}.1,${SUBNET:-172.31.110}.2"]
     restart: unless-stopped
+    mem_limit: 512m
     ports:
       - "127.0.0.1:8110:8000"
     volumes:
