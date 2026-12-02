@@ -67,9 +67,11 @@ Do not:
 ### By hand
 
 ```sh
-git clone https://github.com/etlyon/open-mcp-odoo && cd open-mcp-odoo
-cp config.example.toml connector.toml     # set public_url, for example "https://odoo.example.org"
-printf 'DOMAIN=odoo.example.org\nCOMPOSE_PROFILES=caddy\n' > .env
+sudo git clone https://github.com/etlyon/open-mcp-odoo /opt/open-mcp-odoo
+cd /opt/open-mcp-odoo
+sudo cp config.example.toml connector.toml
+sudoedit connector.toml                    # set public_url, for example "https://odoo.example.org"
+printf 'DOMAIN=odoo.example.org\nCOMPOSE_PROFILES=caddy\n' | sudo tee .env >/dev/null
 sudo ./update.sh                          # the latest stable release, started and checked
 sudo ./update.sh --weekly                 # a weekly check for a newer one
 curl https://odoo.example.org/healthz
