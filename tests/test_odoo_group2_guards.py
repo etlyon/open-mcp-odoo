@@ -38,7 +38,7 @@ class FakeOdoo:
             return [{"id": item, "display_name": f"Record {item}"} for item in payload.get("ids", [])]
         if method == "check_access_rights":
             return True
-        if method in {"write", "unlink", "action_confirm"}:
+        if method in {"write", "unlink", "action_confirm", "action_cancel", "button_confirm", "button_cancel"}:
             return True
         if method == "create":
             return 91
@@ -168,6 +168,9 @@ class OdooGroup2Guards(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(method == "unlink" for _model, method, _payload in self.fake.calls))
 
     async def test_o17_domains_and_orders_cannot_question_closed_fields(self):
+        self.fake.metadata["res.partner"] = {
+            "user_ids": {"type": "one2many", "relation": "res.users", "readonly": False},
+        }
         count = json.loads(await tools.odoo_search_count(tools.SearchInput(
             model="res.partner", domain=[["user_ids.login", "=like", "a%"]],
         )))
@@ -195,12 +198,13 @@ class OdooGroup2Guards(unittest.IsolatedAsyncioTestCase):
         self.fake.metadata["sale.order"] = {
             "partner_id": {"type": "many2one", "relation": "res.partner", "readonly": False},
         }
-        open_path = json.loads(await tools.odoo_search_count(tools.SearchInput(
+        open_path = json.loads(await tools.odoo_search_read(tools.SearchReadInput(
             model="sale.order", domain=[["partner_id.name", "ilike", "Acme"]],
+            fields=["name"], order="partner_id.name ASC",
         )))
         self.assertEqual(state_rows, [])
         self.assertNotIn("error", grouped)
-        self.assertEqual(open_path, {"count": 0})
+        self.assertEqual(open_path, [])
 
     async def test_o13_groupby_cannot_hop_to_a_closed_field(self):
         result = json.loads(await tools.odoo_read_group(tools.ReadGroupInput(
@@ -223,11 +227,15 @@ class OdooGroup2Guards(unittest.IsolatedAsyncioTestCase):
 
     async def test_o16_workflow_preview_names_the_effect_acknowledgement_flag(self):
         for action in ("sale_confirm", "sale_cancel", "purchase_confirm", "purchase_cancel"):
-            result = json.loads(await tools._impl_odoo_run_workflow(tools.WorkflowInput(
+            preview = json.loads(await tools._impl_odoo_run_workflow(tools.WorkflowInput(
                 action=action, ids=[4], execute=False,
             )))
+            executed = json.loads(await tools._impl_odoo_run_workflow(tools.WorkflowInput(
+                action=action, ids=[4], execute=True, acknowledged_effects=True,
+            )))
             with self.subTest(action=action):
-                self.assertIn("acknowledged_effects=true", result["next"])
+                self.assertIn("acknowledged_effects=true", preview["next"])
+                self.assertIs(executed.get("executed"), True)
 
     async def test_o18_mail_sending_task_stage_is_refused(self):
         self.fake.metadata["project.task"] = {
