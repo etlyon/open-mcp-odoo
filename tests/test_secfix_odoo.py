@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import unittest
 from types import SimpleNamespace
@@ -21,6 +22,18 @@ from open_connectors.store import Connection
 class BigBody(httpx.AsyncBaseTransport):
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=b"{" + b" " * (net.DEFAULT_MAX_BYTES + 8) + b"}", request=request)
+
+
+class SlowJsonStream(httpx.AsyncByteStream):
+    async def __aiter__(self):
+        for chunk in (b'{"ok":', b'true,', b'"version":"19"}'):
+            await asyncio.sleep(0.02)
+            yield chunk
+
+
+class SlowJsonBody(httpx.AsyncBaseTransport):
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=SlowJsonStream(), request=request)
 
 
 class OdooSecurity(unittest.IsolatedAsyncioTestCase):
@@ -61,6 +74,38 @@ class OdooSecurity(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(OdooAPIError) as caught:
             await client.call("res.partner", "search_read", {"domain": [], "fields": ["name"]})
         self.assertEqual(caught.exception.category, "unreachable")
+
+    async def test_odoo_entry_points_request_unencoded_replies(self):
+        seen: list[tuple[str, str]] = []
+
+        async def answer(request: httpx.Request) -> httpx.Response:
+            seen.append((request.url.path, request.headers.get("accept-encoding", "")))
+            return httpx.Response(200, json={"version": "19", "ok": True}, request=request)
+
+        client = OdooClient(
+            base_url="https://odoo.example.org", database="db", api_key="k",
+            allowed_models={"res.partner"}, transport=httpx.MockTransport(answer),
+        )
+        await client.version()
+        await client.call("res.partner", "search_read", {"domain": [], "fields": ["name"]})
+        self.assertEqual(seen, [
+            ("/web/version", "identity"),
+            ("/json/2/res.partner/search_read", "identity"),
+        ])
+
+    async def test_odoo_entry_points_share_one_response_deadline(self):
+        for entry_point in ("version", "call"):
+            with self.subTest(entry_point=entry_point):
+                client = OdooClient(
+                    base_url="https://odoo.example.org", database="db", api_key="k",
+                    allowed_models={"res.partner"}, timeout=0.03, transport=SlowJsonBody(),
+                )
+                with self.assertRaises(OdooAPIError) as caught:
+                    if entry_point == "version":
+                        await client.version()
+                    else:
+                        await client.call("res.partner", "create", {"vals": {"name": "A"}})
+                self.assertEqual(caught.exception.category, "unreachable")
 
     async def test_internal_tools_do_not_bypass_blocked_model_reads(self):
         class Fake:

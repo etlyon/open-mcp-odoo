@@ -146,12 +146,7 @@ class OdooClient:
             raise OdooAPIError(f"Model '{model}' is not allowed. Allowed models: {allowed}")
 
     async def version(self) -> dict[str, Any]:
-        async with httpx.AsyncClient(
-            timeout=self.timeout,
-            transport=self.transport,
-            follow_redirects=False,
-            trust_env=False,
-        ) as client:
+        async with net.client_for(timeout=self.timeout, transport=self.transport) as client:
             return await self._request_json(
                 client, "GET", f"{self.base_url}/web/version", attempts=READ_ATTEMPTS
             )
@@ -189,12 +184,7 @@ class OdooClient:
         wait = THROTTLE.take(_throttle_key(self))
         if wait:
             raise OdooAPIError("Too many requests from this connection; nothing was sent.", category="rate_limited")
-        async with httpx.AsyncClient(
-            timeout=self.timeout,
-            transport=self.transport,
-            follow_redirects=False,
-            trust_env=False,
-        ) as client:
+        async with net.client_for(timeout=self.timeout, transport=self.transport) as client:
             return await self._request_json(
                 client,
                 "POST",
