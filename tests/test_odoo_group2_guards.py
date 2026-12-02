@@ -42,8 +42,10 @@ class FakeOdoo:
             return True
         if method == "create":
             return 91
-        if method == "search_read":
+        if method in {"search_read", tools.READ_GROUP_METHOD}:
             return []
+        if method == "search_count":
+            return 0
         raise AssertionError(f"unexpected call: {model}.{method} {payload}")
 
 
@@ -107,8 +109,17 @@ class OdooGroup2Guards(unittest.IsolatedAsyncioTestCase):
         self.fake.metadata["res.partner"] = {
             "company_ids": {"type": "many2many", "relation": "res.company", "readonly": False},
         }
-        with self.assertRaises(OdooAPIError):
-            await tools._validate_mutation("res.partner", {"company_ids": [[4, 2, 0]]})
+        for command in ([4, 2, 0], [6, 0, [2]]):
+            with self.subTest(command=command), self.assertRaises(OdooAPIError):
+                await tools._validate_mutation("res.partner", {"company_ids": [command]})
+
+    async def test_o3_relation_set_and_link_share_the_open_model_boundary(self):
+        self.fake.metadata["sale.order"] = {
+            "customer_ids": {"type": "many2many", "relation": "res.partner", "readonly": False},
+        }
+        for command in ([4, 2, 0], [6, 0, [2]]):
+            with self.subTest(command=command):
+                await tools._validate_mutation("sale.order", {"customer_ids": [command]})
 
     async def test_o8_o9_x2many_accepts_only_safe_explicit_commands(self):
         self.fake.metadata["sale.order"] = {
@@ -165,7 +176,31 @@ class OdooGroup2Guards(unittest.IsolatedAsyncioTestCase):
         )))
         self.assertIn("error", count)
         self.assertIn("error", ordered)
-        self.assertFalse(self.fake.calls)
+        self.assertFalse(any(method != "fields_get" for _model, method, _payload in self.fake.calls))
+
+    async def test_o17_state_and_open_relation_paths_stay_queryable(self):
+        state_rows = json.loads(await tools.odoo_search_read(tools.SearchReadInput(
+            model="account.move", domain=[["state", "=", "posted"]], fields=["name"],
+            order="state DESC",
+        )))
+        grouped = json.loads(await tools.odoo_read_group(tools.ReadGroupInput(
+            model="account.move",
+            domain=[
+                ["move_type", "=", "out_invoice"], ["state", "=", "posted"],
+                ["invoice_date", ">=", "2026-07-01"],
+                ["invoice_date", "<=", "2026-09-30"],
+            ],
+            groupby=["partner_id"], aggregates=["amount_total:sum"],
+        )))
+        self.fake.metadata["sale.order"] = {
+            "partner_id": {"type": "many2one", "relation": "res.partner", "readonly": False},
+        }
+        open_path = json.loads(await tools.odoo_search_count(tools.SearchInput(
+            model="sale.order", domain=[["partner_id.name", "ilike", "Acme"]],
+        )))
+        self.assertEqual(state_rows, [])
+        self.assertNotIn("error", grouped)
+        self.assertEqual(open_path, {"count": 0})
 
     async def test_o13_groupby_cannot_hop_to_a_closed_field(self):
         result = json.loads(await tools.odoo_read_group(tools.ReadGroupInput(
@@ -179,11 +214,20 @@ class OdooGroup2Guards(unittest.IsolatedAsyncioTestCase):
             ("sale.order.line", "product_uom_qty", "sale.order"),
             ("purchase.order.line", "product_qty", "purchase.order"),
         ):
-            self.fake.metadata[model] = {field: {"type": "float", "readonly": False}}
-            self.fake.reads[(model, (5,))] = [{"id": 5, "order_id": [9, "Order"]}]
-            self.fake.reads[(order_model, (9,))] = [{"id": 9, "state": "done"}]
-            with self.subTest(model=model), self.assertRaises(OdooAPIError):
-                await tools._validate_mutation(model, {field: 50}, record_ids=[5])
+            for relation in (9, [9, "Order"]):
+                self.fake.metadata[model] = {field: {"type": "float", "readonly": False}}
+                self.fake.reads[(model, (5,))] = [{"id": 5, "order_id": relation}]
+                self.fake.reads[(order_model, (9,))] = [{"id": 9, "state": "done"}]
+                with self.subTest(model=model, relation=relation), self.assertRaises(OdooAPIError):
+                    await tools._validate_mutation(model, {field: 50}, record_ids=[5])
+
+    async def test_o16_workflow_preview_names_the_effect_acknowledgement_flag(self):
+        for action in ("sale_confirm", "sale_cancel", "purchase_confirm", "purchase_cancel"):
+            result = json.loads(await tools._impl_odoo_run_workflow(tools.WorkflowInput(
+                action=action, ids=[4], execute=False,
+            )))
+            with self.subTest(action=action):
+                self.assertIn("acknowledged_effects=true", result["next"])
 
     async def test_o18_mail_sending_task_stage_is_refused(self):
         self.fake.metadata["project.task"] = {
@@ -193,24 +237,33 @@ class OdooGroup2Guards(unittest.IsolatedAsyncioTestCase):
             "rating_template_id": {"type": "many2one", "readonly": False},
             "mail_template_id": {"type": "many2one", "readonly": False},
         }
-        self.fake.reads[("project.task.type", (8,))] = [
-            {"id": 8, "rating_template_id": [9, "Rating"]},
-        ]
-        with self.assertRaises(OdooAPIError):
-            await tools._validate_mutation("project.task", {"stage_id": 8})
+        for relation in (9, [9, "Rating"]):
+            self.fake.reads[("project.task.type", (8,))] = [
+                {"id": 8, "rating_template_id": relation},
+            ]
+            with self.subTest(relation=relation), self.assertRaises(OdooAPIError):
+                await tools._validate_mutation("project.task", {"stage_id": 8})
 
     async def test_o19_sale_template_mail_is_not_silently_sent(self):
-        self.fake.reads[("sale.order", (4,))] = [{
-            "id": 4, "display_name": "S0004", "sale_order_template_id": [6, "Template"],
-        }]
-        self.fake.reads[("sale.order.template", (6,))] = [{
-            "id": 6, "mail_template_id": [7, "Confirmation"],
-        }]
-        result = json.loads(await tools._impl_odoo_run_workflow(tools.WorkflowInput(
-            action="sale_confirm", ids=[4], execute=True, acknowledged_effects=True,
-        )))
-        self.assertIn("error", result)
-        self.assertFalse(any(method == "action_confirm" for _model, method, _payload in self.fake.calls))
+        for template, mail_template in (
+            (6, 7),
+            ([6, "Template"], [7, "Confirmation"]),
+        ):
+            self.fake.calls.clear()
+            self.fake.reads[("sale.order", (4,))] = [{
+                "id": 4, "display_name": "S0004", "sale_order_template_id": template,
+            }]
+            self.fake.reads[("sale.order.template", (6,))] = [{
+                "id": 6, "mail_template_id": mail_template,
+            }]
+            result = json.loads(await tools._impl_odoo_run_workflow(tools.WorkflowInput(
+                action="sale_confirm", ids=[4], execute=True, acknowledged_effects=True,
+            )))
+            with self.subTest(template=template, mail_template=mail_template):
+                self.assertIn("error", result)
+                self.assertFalse(any(
+                    method == "action_confirm" for _model, method, _payload in self.fake.calls
+                ))
 
     def test_o22_safe_context_suppresses_auto_subscribe_notifications(self):
         self.assertIs(SAFE_MUTATION_CONTEXT.get("mail_auto_subscribe_no_notify"), True)
