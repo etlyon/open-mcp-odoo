@@ -1,0 +1,11 @@
+Package: open-mcp-odoo
+Version: 0.2.2
+Architecture: all
+Maintainer: Open Connectors <packages@example.invalid>
+Depends: python3 (>= 3.12), python3-venv
+Filename: pool/main/open-mcp-odoo_0.2.2_all.deb
+Size: 131634
+SHA256: 18848768a9b730de9baa29c8ebfb6cbf4b17eab9652071d2dcd14355109d284f
+MD5sum: b820de62f4c5bbebd6710e414653a56b
+Description: Connect an AI assistant to your own Odoo.
+
