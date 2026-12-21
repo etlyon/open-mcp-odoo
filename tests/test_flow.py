@@ -169,6 +169,42 @@ class FlowTest(unittest.TestCase):
                                               "clientInfo": {"name": "test", "version": "1"}}, path=path)
 
     # ------------------------------------------------------------------ tests
+    def test_global_server_list_applies_only_without_the_callback_opt_in(self):
+        from dataclasses import replace
+        from open_connectors import config
+        callback = "https://assistant.example.org/oauth/return"
+        conf = Path(self.tmp.name) / "assistant-server-policy.toml"
+        conf.write_text(f'public_url = "{PUBLIC}"\nsource_url = "https://code.example.org/connectors"\n'
+                        'allowed_servers = ["listed.example.org"]\n'
+                        f'[[assistant]]\nname = "Example assistant"\nredirect_uris = ["{callback}"]\n'
+                        'allow_unlisted_targets = true\n')
+        original = self.application.auth.s
+        self.addCleanup(setattr, self.application.auth, "s", original)
+        self.application.auth.s = config.load(conf)
+
+        for redirect in (CLAUDE_CB, callback + "-other"):
+            with self.subTest(unmarked_callback=redirect):
+                _, challenge = pkce()
+                start = self.client.get("/authorize", params={
+                    "response_type": "code", "client_id": self.register(redirect),
+                    "redirect_uri": redirect, "code_challenge": challenge, "code_challenge_method": "S256",
+                })
+                self.assertEqual(start.status_code, 302)
+                path = start.headers["location"]
+                csrf = csrf_of(self.client.get(path).text)
+                refused = self.client.post(path + "/server", data={"csrf": csrf, "address": "odoo.example.org"},
+                                           headers={"sec-fetch-site": "same-origin"})
+                self.assertEqual(refused.status_code, 403)
+
+        client_id = self.register(callback, "Example assistant")
+        verifier, back, _, _ = self.sign_in(client_id, redirect=callback)
+        response = self.tokens(client_id, back["code"][0], verifier, redirect=callback)
+        self.assertEqual(response.status_code, 200)
+        access = response.json()["access_token"]
+        self.assertEqual(self.initialize(access).status_code, 200)
+        self.application.auth.s = replace(original, allowed_servers=frozenset({"listed.example.org"}))
+        self.assertEqual(self.initialize(access).status_code, 401)
+
     def test_discovery(self):
         meta = self.client.get("/.well-known/oauth-authorization-server").json()
         self.assertEqual(meta["issuer"], PUBLIC)

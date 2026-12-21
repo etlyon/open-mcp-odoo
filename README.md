@@ -22,6 +22,8 @@ Your AI assistant searches, reads and updates your Odoo, as you, with your own O
 
 You need a server on the internet with port 443 open, and a domain name that points to it. The Odoo you connect must be reachable by https from the internet.
 
+Set `allow_unlisted_targets = true` on a `[[assistant]]` entry with its exact HTTPS `redirect_uris` to exempt those callbacks from the destination-server allowlist.
+
 ### With your AI agent
 
 Give this text to the coding agent on your server (Claude Code, Codex or any other). It installs the latest stable release, with https, and keeps it up to date.

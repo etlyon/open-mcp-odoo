@@ -706,7 +706,7 @@ class AuthServer:
             # The operator's list is checked BEFORE any network contact with the typed host.
             checked = net.normalize_address(typed, strip_suffixes=getattr(self.app, "STRIP_SUFFIXES", ()),
                                             root_only=bool(getattr(self.app, "ROOT_ONLY", False)))
-            if not self.s.server_allowed(checked.host):
+            if not self.s.server_allowed(checked.host, return_uri=flow["redirect_uri"]):
                 flow["error_detail"] = ""
                 return self._render(request, flow_id, flow, error="not_listed", value=typed, status=403)
         except net.AddressError as exc:
@@ -1056,7 +1056,7 @@ class ResourceGate:
         if connection is not None and connection.server:
             # A server taken off the operator's list stops working at once.
             host = (urlsplit(connection.server).hostname or "").lower()
-            if not self.auth.s.server_allowed(host):
+            if not self.auth.s.server_allowed(host, return_uri=connection.return_uri):
                 connection = None
         allowed = getattr(self.auth.app, "connection_allowed", None)
         if connection is not None and allowed is not None and not allowed(connection):
