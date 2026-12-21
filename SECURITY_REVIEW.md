@@ -1,6 +1,8 @@
 # Security review
 
-This page is about version **0.2.2**, the version published here (tag `v0.2.2`). It is evidence, not a certification of every installation.
+Version **0.2.3** lets the operator open the account or server list for an exact assistant callback. Tests exercise the configured callback, a different callback on the same host, and access after removing the opt-in.
+
+The findings and automated results below cover the earlier `v0.2.2` release.
 
 ## Result
 
