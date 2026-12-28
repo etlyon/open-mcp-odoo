@@ -76,19 +76,26 @@ class OdooGroup2Guards(unittest.IsolatedAsyncioTestCase):
                     self.assertFalse(result.is_error, result.content)
                     self.assertEqual(json.loads(result.content[0].text)["count"], 0)
 
-            for arguments in (
-                {},
-                {"model": "res.partner", "domain": {"field": "fixture"}},
-                {"model": "res.partner", "extra": "fixture"},
-                {"params": {"model": "res.partner", "extra": "fixture"}},
-                {"model": "res.partner", "params": {"model": "res.partner"}},
+            invalid_domain = {"model": "res.partner", "domain": {"field": "fixture"}}
+            invalid_order = {"model": "res.partner", "order": "private fixture"}
+            count = "odoo_search_count"
+            group = "odoo_read_group"
+            for tool, arguments, reason in (
+                (count, {}, "model: Field required"),
+                (count, {"params": {}}, "model: Field required"),
+                (count, invalid_domain, "domain: Input should be a valid list"),
+                (count, {"params": invalid_domain}, "domain: Input should be a valid list"),
+                (count, {"model": "res.partner", "extra": "fixture"}, "Send only the declared fields"),
+                (count, {"params": {"model": "res.partner", "extra": "fixture"}}, "Send only the declared fields"),
+                (count, {"model": "res.partner", "params": {"model": "res.partner"}}, "Send only the declared fields"),
+                (group, invalid_order, "order: Invalid order term"),
+                (group, {"params": invalid_order}, "order: Invalid order term"),
             ):
-                with self.subTest(arguments=arguments):
+                with self.subTest(tool=tool, arguments=arguments):
                     before = len(self.fake.calls)
-                    result = await client.call_tool("odoo_search_count", arguments, raise_on_error=False)
+                    result = await client.call_tool(tool, arguments, raise_on_error=False)
                     self.assertTrue(result.is_error)
-                    self.assertIn("Send ", result.content[0].text)
-                    self.assertIn("model", result.content[0].text)
+                    self.assertIn(reason, result.content[0].text)
                     self.assertNotIn("fixture", result.content[0].text)
                     self.assertEqual(len(self.fake.calls), before)
 

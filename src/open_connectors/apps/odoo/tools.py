@@ -342,7 +342,7 @@ class SearchReadInput(SearchInput):
         for term in value.split(","):
             if not _ORDER_TERM.fullmatch(term.strip()):
                 raise ValueError(
-                    f"Invalid order term '{term.strip()}'. Use '<spec> [ASC|DESC]', comma separated."
+                    "Invalid order term. Use '<spec> [ASC|DESC]', comma separated."
                 )
         return value
 
@@ -410,7 +410,7 @@ class ReadGroupInput(ModelInput):
         for spec in value:
             if not _GROUPBY_SPEC.fullmatch(spec):
                 raise ValueError(
-                    f"Invalid groupby specification '{spec}'. "
+                    "Invalid groupby specification. "
                     "Use '<field>' or '<date_field>:<granularity>'."
                 )
         return value
@@ -424,12 +424,12 @@ class ReadGroupInput(ModelInput):
             match = _AGGREGATE_SPEC.fullmatch(spec)
             if not match:
                 raise ValueError(
-                    f"Invalid aggregate specification '{spec}'. "
+                    "Invalid aggregate specification. "
                     "Use '<field>:<method>', for example 'amount_total:sum'."
                 )
             if match.group(1) not in AGGREGATE_METHODS:
                 raise ValueError(
-                    f"Unsupported aggregate method '{match.group(1)}'. "
+                    "Unsupported aggregate method. "
                     f"Allowed: {', '.join(sorted(AGGREGATE_METHODS))}."
                 )
         return value
@@ -442,7 +442,7 @@ class ReadGroupInput(ModelInput):
         for term in value.split(","):
             if not _ORDER_TERM.fullmatch(term.strip()):
                 raise ValueError(
-                    f"Invalid order term '{term.strip()}'. Use '<spec> [ASC|DESC]', comma separated."
+                    "Invalid order term. Use '<spec> [ASC|DESC]', comma separated."
                 )
         return value
 
