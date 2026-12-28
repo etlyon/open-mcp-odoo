@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 import unittest
 
+from fastmcp import Client
+
 from open_connectors.apps.odoo import tools
 from open_connectors.apps.odoo.client import OdooAPIError
 from open_connectors.apps.odoo.guards import (
@@ -16,6 +18,8 @@ from open_connectors.apps.odoo.guards import (
     require_readable_model,
     validate_values,
 )
+from open_connectors.oauth.server import CURRENT
+from open_connectors.store import Connection
 
 
 class FakeOdoo:
@@ -57,6 +61,36 @@ class OdooGroup2Guards(unittest.IsolatedAsyncioTestCase):
 
     def tearDown(self) -> None:
         tools.client = self.saved_client
+
+    async def test_app_takes_its_arguments_with_or_without_the_box(self):
+        token = CURRENT.set(Connection(
+            conn_id="args-fixture", app="odoo", server="https://odoo.example.test",
+            remote_user="test:1", client_id="test", resource="test", display={},
+            secret={"api_key": "test-key", "database": "test"}, scope="read",
+        ))
+        self.addCleanup(CURRENT.reset, token)
+        async with Client(tools.mcp) as client:
+            for arguments in ({"model": "res.partner"}, {"params": {"model": "res.partner"}}):
+                with self.subTest(arguments=arguments):
+                    result = await client.call_tool("odoo_search_count", arguments, raise_on_error=False)
+                    self.assertFalse(result.is_error, result.content)
+                    self.assertEqual(json.loads(result.content[0].text)["count"], 0)
+
+            for arguments in (
+                {},
+                {"model": "res.partner", "domain": {"field": "fixture"}},
+                {"model": "res.partner", "extra": "fixture"},
+                {"params": {"model": "res.partner", "extra": "fixture"}},
+                {"model": "res.partner", "params": {"model": "res.partner"}},
+            ):
+                with self.subTest(arguments=arguments):
+                    before = len(self.fake.calls)
+                    result = await client.call_tool("odoo_search_count", arguments, raise_on_error=False)
+                    self.assertTrue(result.is_error)
+                    self.assertIn("Send ", result.content[0].text)
+                    self.assertIn("model", result.content[0].text)
+                    self.assertNotIn("fixture", result.content[0].text)
+                    self.assertEqual(len(self.fake.calls), before)
 
     def test_o5_credentials_and_company_are_not_default_reads(self):
         self.assertNotIn("res.company", tools.DEFAULT_ALLOWED_MODELS)
